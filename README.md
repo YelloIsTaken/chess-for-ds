@@ -88,6 +88,6 @@ make -C tests
 
 ## Credits
 
-- Piece and font glyphs are rendered from the DejaVu fonts (`LICENSE-DejaVu.txt`).
+- Piece sprites are original designs drawn by `tools/gen_assets.py`; font glyphs are rendered from the DejaVu fonts (`LICENSE-DejaVu.txt`).
 - Mbed TLS is Apache-2.0 licensed (`third_party/mbedtls/LICENSE`).
 - Built with BlocksDS, DSWiFi and lwIP.

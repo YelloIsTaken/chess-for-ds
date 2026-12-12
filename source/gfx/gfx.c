@@ -100,12 +100,9 @@ void gfx_piece(int scr, int x, int y, int piece)
     int type = PTYPE(piece);
     if (type < PAWN || type > KING)
         return;
-    bool white = PCOLOR(piece) == WHITE;
-    int base = (type - 1) * PIECE_PX * PIECE_PX;
-    const uint8_t *bm = piece_bitmaps + base;
-    const uint16_t fill = white ? RGB(250, 250, 250) : RGB(40, 40, 40);
-    const uint16_t line = white ? RGB(10, 10, 10) : RGB(40, 40, 40);
-    const uint16_t detail = RGB(175, 175, 175);
+    int sprite = (PCOLOR(piece) == WHITE ? 0 : 6) + type - 1;
+    const uint16_t *col = piece_colors + sprite * PIECE_PX * PIECE_PX;
+    const uint8_t *alpha = piece_alpha + sprite * PIECE_PX * PIECE_PX;
 
     for (int j = 0; j < PIECE_PX; j++) {
         int py = y + j;
@@ -114,26 +111,11 @@ void gfx_piece(int scr, int x, int y, int piece)
         uint16_t *row = screens[scr].px + py * SCREEN_W;
         for (int i = 0; i < PIECE_PX; i++) {
             int px = x + i;
-            if (px < 0 || px >= SCREEN_W)
+            int a = alpha[j * PIECE_PX + i];
+            if (px < 0 || px >= SCREEN_W || !a)
                 continue;
-            int idx = j * PIECE_PX + i;
-            uint8_t v = bm[idx];
-            int f = v >> 4, l = v & 15;
-            if (!f && !l)
-                continue;
-            uint16_t c = row[px];
-            if (white) {
-                c = gfx_blend(c, fill, f + (f >> 3));
-                c = gfx_blend(c, line, l + (l >> 3));
-            } else {
-                int a = f > l ? f : l;
-                c = gfx_blend(c, fill, a + (a >> 3));
-                int di = base + idx;
-                int d = (piece_detail[di >> 1] >> ((di & 1) * 4)) & 15;
-                if (d)
-                    c = gfx_blend(c, detail, d + (d >> 3));
-            }
-            row[px] = c;
+            uint16_t c = col[j * PIECE_PX + i];
+            row[px] = a >= 16 ? c : gfx_blend(row[px], c, a);
         }
     }
     screens[scr].dirty = true;

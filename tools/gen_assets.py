@@ -6,11 +6,11 @@ not need Python). Re-run after changing sizes:
 
     python3 tools/gen_assets.py
 
-Glyphs come from the DejaVu fonts (Bitstream Vera / DejaVu license, which
+Piece sprites are original vector designs; font glyphs come from the DejaVu fonts (Bitstream Vera / DejaVu license, which
 allows embedding and redistribution).
 """
 import os
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 FONT_DIR = "/usr/share/fonts/truetype/dejavu"
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
@@ -18,86 +18,95 @@ OUT_C = os.path.join(ROOT, "source", "gfx", "assets.c")
 OUT_H = os.path.join(ROOT, "source", "gfx", "assets.h")
 
 PIECE_SIZE = 24
-# king, queen, rook, bishop, knight, pawn order in Unicode; we emit them in
-# engine order: pawn, knight, bishop, rook, queen, king
-ORDER = ["pawn", "knight", "bishop", "rook", "queen", "king"]
-WHITE_CP = {"king": 0x2654, "queen": 0x2655, "rook": 0x2656,
-            "bishop": 0x2657, "knight": 0x2658, "pawn": 0x2659}
-BLACK_CP = {k: v + 6 for k, v in WHITE_CP.items()}
+SS = 8                      # supersampling factor
+ORDER = ["P", "N", "B", "R", "Q", "K"]  # engine order: pawn .. king
 
 
-def render_glyph(font, ch, size):
-    img = Image.new("L", (size * 2, size * 2), 0)
-    d = ImageDraw.Draw(img)
-    d.text((size // 2, size // 2), ch, font=font, fill=255)
-    return img
+def piece_shapes(p):
+    """Original flat piece designs on a 100x100 grid: (body mask, detail lines)."""
+    body = Image.new("L", (100, 100), 0)
+    d = ImageDraw.Draw(body)
+    det = Image.new("L", (100, 100), 0)
+    dc = ImageDraw.Draw(det)
+
+    def base():
+        d.rounded_rectangle([20, 80, 80, 92], 4, fill=255)
+        d.polygon([(30, 80), (70, 80), (62, 64), (38, 64)], fill=255)
+        dc.line([(30, 80), (70, 80)], fill=255, width=3)
+        dc.line([(36, 65), (64, 65)], fill=255, width=3)
+
+    if p == "P":
+        d.ellipse([36, 22, 64, 50], fill=255)
+        d.polygon([(34, 82), (66, 82), (56, 46), (44, 46)], fill=255)
+        d.rounded_rectangle([24, 80, 76, 92], 4, fill=255)
+        dc.line([(28, 81), (72, 81)], fill=255, width=3)
+    elif p == "R":
+        base()
+        d.rectangle([34, 34, 66, 66], fill=255)
+        d.rectangle([28, 18, 72, 36], fill=255)
+        for x in (38, 54):
+            d.rectangle([x, 18, x + 8, 26], fill=0)
+        dc.line([(32, 36), (68, 36)], fill=255, width=3)
+    elif p == "B":
+        base()
+        d.ellipse([34, 20, 66, 62], fill=255)
+        d.ellipse([45, 8, 55, 18], fill=255)
+        dc.line([(44, 30), (58, 44)], fill=255, width=4)
+    elif p == "N":
+        base()
+        d.polygon([(32, 66), (68, 66), (70, 34), (56, 14), (46, 12), (24, 38), (28, 48),
+                   (44, 40), (36, 56)], fill=255)
+        dc.ellipse([49, 23, 57, 31], fill=255)
+    elif p == "Q":
+        base()
+        d.polygon([(30, 66), (70, 66), (80, 24), (64, 44), (58, 16), (50, 40), (42, 16),
+                   (36, 44), (20, 24)], fill=255)
+        for x, y in ((20, 24), (42, 16), (58, 16), (80, 24)):
+            d.ellipse([x - 6, y - 6, x + 6, y + 6], fill=255)
+    elif p == "K":
+        base()
+        d.rounded_rectangle([26, 32, 74, 66], 12, fill=255)
+        d.rectangle([46, 8, 54, 32], fill=255)
+        d.rectangle([38, 14, 62, 22], fill=255)
+        dc.line([(50, 34), (50, 64)], fill=255, width=3)
+    big = PIECE_SIZE * SS
+    return body.resize((big, big), Image.LANCZOS), det.resize((big, big), Image.LANCZOS)
 
 
-def crop_center(imgs, size):
-    # Common bounding box so outline and fill line up.
-    box = None
-    for im in imgs:
-        b = im.getbbox()
-        if b is None:
-            continue
-        box = b if box is None else (min(box[0], b[0]), min(box[1], b[1]),
-                                     max(box[2], b[2]), max(box[3], b[3]))
-    w, h = box[2] - box[0], box[3] - box[1]
-    cx, cy = box[0] + w // 2, box[1] + h // 2
-    out = []
-    for im in imgs:
-        c = im.crop((cx - size // 2, cy - size // 2,
-                     cx - size // 2 + size, cy - size // 2 + size))
-        out.append(c)
-    return out
+def render_piece(p, white):
+    """Flat body, thin black outline, soft drop shadow. Returns an RGBA image."""
+    big = PIECE_SIZE * SS
+    body, det = piece_shapes(p)
+    outline = body.filter(ImageFilter.MaxFilter(SS + 1))
+    im = Image.new("RGBA", (big, big), (0, 0, 0, 0))
+    shadow = Image.new("RGBA", (big, big), (0, 0, 0, 0))
+    shadow.paste(Image.new("RGBA", (big, big), (0, 0, 0, 90)), (10, 10), outline)
+    im = Image.alpha_composite(im, shadow)
+    for mask, color in ((outline, (15, 15, 15)),
+                        (body, (248, 248, 248) if white else (58, 58, 66)),
+                        (ImageChops.multiply(det, body), (15, 15, 15) if white else (150, 150, 160))):
+        layer = Image.new("RGBA", (big, big), color + (0,))
+        layer.putalpha(mask)
+        im = Image.alpha_composite(im, layer)
+    return im.resize((PIECE_SIZE, PIECE_SIZE), Image.LANCZOS)
 
 
-def fill_holes(mask):
-    """Flood-fill from the border: anything not reachable is inside."""
-    w, h = mask.size
-    px = mask.load()
-    solid = [[px[x, y] > 100 for x in range(w)] for y in range(h)]
-    outside = [[False] * w for _ in range(h)]
-    stack = [(x, y) for x in range(w) for y in (0, h - 1)] + \
-            [(x, y) for y in range(h) for x in (0, w - 1)]
-    while stack:
-        x, y = stack.pop()
-        if x < 0 or y < 0 or x >= w or y >= h:
-            continue
-        if outside[y][x] or solid[y][x]:
-            continue
-        outside[y][x] = True
-        stack += [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]
-    res = Image.new("L", (w, h))
-    rp = res.load()
-    for y in range(h):
-        for x in range(w):
-            rp[x, y] = 0 if outside[y][x] else max(px[x, y], 255 if not solid[y][x] else px[x, y])
-    return res
+def rgb15(r, g, b):
+    return 0x8000 | ((b >> 3) << 10) | ((g >> 3) << 5) | (r >> 3)
 
 
 def pieces():
-    font = ImageFont.truetype(os.path.join(FONT_DIR, "DejaVuSans.ttf"), 25)
-    data = []
-    for name in ORDER:
-        outline = render_glyph(font, chr(WHITE_CP[name]), PIECE_SIZE)
-        solid = render_glyph(font, chr(BLACK_CP[name]), PIECE_SIZE)
-        outline, solid = crop_center([outline, solid], PIECE_SIZE)
-        fill = fill_holes(solid)
-        po, pf = outline.load(), fill.load()
-        bytes_, inner = [], []
-        N = PIECE_SIZE
-        for y in range(N):
-            for x in range(N):
-                f = pf[x, y] >> 4
-                l = po[x, y] >> 4
-                bytes_.append((f << 4) | l)
-                # interior detail lines: outline pixels well inside the fill
-                ok = all(0 <= x + dx < N and 0 <= y + dy < N and pf[x + dx, y + dy] > 200
-                         for dx in (-1, 0, 1) for dy in (-1, 0, 1))
-                inner.append(l if ok else 0)
-        data.append((bytes_, inner))
-    return data
+    """Returns (colors, alphas) for 12 sprites: white P..K then black P..K."""
+    colors, alphas = [], []
+    for white in (True, False):
+        for p in ORDER:
+            px = render_piece(p, white).load()
+            for y in range(PIECE_SIZE):
+                for x in range(PIECE_SIZE):
+                    r, g, b, a = px[x, y]
+                    colors.append(rgb15(r, g, b) if a else 0)
+                    alphas.append((a * 16 + 127) // 255)
+    return colors, alphas
 
 
 def font(path, px, first=32, last=126):
@@ -129,21 +138,21 @@ def emit_array(out, name, data):
 
 def main():
     c = ["// Generated by tools/gen_assets.py - do not edit.",
-         "// Glyphs derived from the DejaVu fonts (see LICENSE-DejaVu.txt).",
+         "// Font glyphs derived from the DejaVu fonts (see LICENSE-DejaVu.txt).",
          '#include "assets.h"', ""]
     h = ["// Generated by tools/gen_assets.py - do not edit.",
          "#ifndef ASSETS_H", "#define ASSETS_H", "#include <stdint.h>", "",
          f"#define PIECE_PX {PIECE_SIZE}",
-         "// 6 pieces (P N B R Q K), PIECE_PX*PIECE_PX bytes each:",
-         "// high nibble = fill alpha, low nibble = outline alpha",
-         "extern const uint8_t piece_bitmaps[];",
-         "// interior detail lines (for drawing black pieces), 4bpp, 2 px per byte",
-         "extern const uint8_t piece_detail[];", ""]
-    ps = pieces()
-    emit_array(c, "piece_bitmaps", [b for p in ps for b in p[0]])
-    # 4bpp, two pixels per byte, low nibble first
-    inner = [b for p in ps for b in p[1]]
-    emit_array(c, "piece_detail", [inner[i] | (inner[i + 1] << 4) for i in range(0, len(inner), 2)])
+         "// 12 sprites (white P N B R Q K, then black), PIECE_PX*PIECE_PX each:",
+         "// RGB15 color and alpha 0..16 per pixel",
+         "extern const uint16_t piece_colors[];",
+         "extern const uint8_t piece_alpha[];", ""]
+    colors, alphas = pieces()
+    c.append(f"const uint16_t piece_colors[{len(colors)}] = {{")
+    for i in range(0, len(colors), 12):
+        c.append("    " + ",".join(f"0x{v:04x}" for v in colors[i:i + 12]) + ",")
+    c.append("};")
+    emit_array(c, "piece_alpha", alphas)
     c.append("")
 
     fonts = [("small", "DejaVuSansMono.ttf", 11),

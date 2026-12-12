@@ -4,11 +4,10 @@
 #include <stdint.h>
 
 #define PIECE_PX 24
-// 6 pieces (P N B R Q K), PIECE_PX*PIECE_PX bytes each:
-// high nibble = fill alpha, low nibble = outline alpha
-extern const uint8_t piece_bitmaps[];
-// interior detail lines (for drawing black pieces), 4bpp, 2 px per byte
-extern const uint8_t piece_detail[];
+// 12 sprites (white P N B R Q K, then black), PIECE_PX*PIECE_PX each:
+// RGB15 color and alpha 0..16 per pixel
+extern const uint16_t piece_colors[];
+extern const uint8_t piece_alpha[];
 
 typedef struct { uint8_t w, h, first, last; const uint8_t *data; } Font;
 // glyph data: 4bpp alpha, 2 pixels per byte (low nibble first),
