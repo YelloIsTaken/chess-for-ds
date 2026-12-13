@@ -67,7 +67,7 @@ void help_screen(void)
         "LICHESS SETUP (1/2)\n"
         "1. On a computer, open lichess.org/account/oauth/token\n"
         "2. Create a token with: board:play, challenge:read, challenge:write, "
-        "puzzle:read\n"
+        "puzzle:read, puzzle:write\n"
         "3. Create /chessds/config.ini on the SD card containing:\n"
         "   token=lip_yourtoken",
 
@@ -150,7 +150,9 @@ int main(int argc, char **argv)
         while (1)
             cothread_yield_irq(IRQ_VBLANK);
     }
-    while (1)
+    while (1) {
         cothread_yield_irq(IRQ_VBLANK);
+        platform_lid_check();
+    }
     return 0;
 }

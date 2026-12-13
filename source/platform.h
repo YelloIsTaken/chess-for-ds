@@ -7,6 +7,9 @@
 #include <stdint.h>
 
 void platform_init(void);
+// Lid handling: call once per VBlank from the main thread. When the lid stays
+// closed it puts the console to sleep and returns after it is opened again.
+void platform_lid_check(void);
 
 uint32_t now_ms(void);          // milliseconds since boot (VBlank based)
 void frame_wait(void);          // yield to other threads until next VBlank

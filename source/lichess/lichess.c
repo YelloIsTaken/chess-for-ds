@@ -25,13 +25,19 @@ static LiStream *events;
 int li_api(const char *method, const char *path, const char *form, char **body,
            char *err, size_t errlen)
 {
+    return li_api_ct(method, path, NULL, form, body, err, errlen);
+}
+
+int li_api_ct(const char *method, const char *path, const char *content_type,
+              const char *form, char **body, char *err, size_t errlen)
+{
     if (body)
         *body = NULL;
     for (int attempt = 0; attempt < 2; attempt++) {
         bool reused = api.open;
         if (!api.open && !conn_open(&api, LICHESS_HOST, "443", err, errlen))
             return -1;
-        int r = http_send(&api.stream, method, LICHESS_HOST, path, auth_header, NULL, form,
+        int r = http_send(&api.stream, method, LICHESS_HOST, path, auth_header, content_type, form,
                           form ? strlen(form) : 0);
         int status = r < 0 ? r : http_read_headers(&api.resp, &api.stream, 30000);
         if (status < 0) {
@@ -295,7 +301,7 @@ bool li_start(const char *token, void (*progress)(const char *), char *err, size
     if (!token || !*token) {
         snprintf(err, errlen,
                  "No lichess token. Create one at lichess.org/account/oauth/token "
-                 "(scopes: board:play, challenge:read/write, puzzle:read) and put "
+                 "(scopes: board:play, challenge:read/write, puzzle:read/write) and put "
                  "token=... in /chessds/config.ini");
         return false;
     }

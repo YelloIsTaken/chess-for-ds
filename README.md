@@ -22,7 +22,7 @@ on open or WEP networks, because the original DS WiFi hardware can't do WPA.
 2. Copy the `sdcard/chessds` folder to the root of the SD card, so you have
    `sd:/chessds/config.ini`.
 3. Create a lichess token at <https://lichess.org/account/oauth/token> with the scopes
-   `board:play`, `challenge:read`, `challenge:write` and `puzzle:read`. Put it in
+   `board:play`, `challenge:read`, `challenge:write`, `puzzle:read` and `puzzle:write`. Put it in
    `config.ini`:
    ```ini
    token=lip_xxxxxxxxxxxxxxxx

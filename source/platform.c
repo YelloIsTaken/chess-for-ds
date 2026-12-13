@@ -32,6 +32,10 @@ void platform_init(void)
     TIMER_CR(2) = TIMER_ENABLE | TIMER_DIV_1;
     if (isDSiMode())
         setCpuClock(true); // 134 MHz
+    // libnds' own lid handling sleeps from inside the FIFO interrupt handler
+    // while every thread keeps running, which crashed on DSi. platform_lid_check()
+    // does it from the main thread instead.
+    disableSleep();
     fat_ok = fatInitDefault();
     entropy_stir();
 }
@@ -40,6 +44,44 @@ uint32_t now_ms(void)
 {
     // The DS refreshes at 59.8261 Hz
     return (uint32_t)(((uint64_t)vblank_count * 1000000ULL) / 59826ULL);
+}
+
+// keysCurrent() is deprecated because it isn't atomic with scanKeys(); that's
+// fine here, only the lid bit is read and it is debounced.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+static bool lid_closed(void)
+{
+    return (keysCurrent() & KEY_LID) != 0;
+}
+#pragma GCC diagnostic pop
+
+void platform_lid_check(void)
+{
+    static int closed_frames;
+    if (!lid_closed()) {
+        closed_frames = 0;
+        return;
+    }
+    if (++closed_frames < 10)
+        return;
+    closed_frames = 0;
+
+    // Nothing else runs until the lid opens: this doesn't yield, so the app,
+    // engine and network threads are frozen where they are. Interrupts stay
+    // on so the ARM7's key updates still arrive.
+    if (isDSiMode())
+        setCpuClock(false);
+    fifoSendValue32(FIFO_PM, PM_REQ_SLEEP); // the ARM7 powers down until the lid opens
+    swiDelay(419000);                       // ~100 ms, as libnds does
+    while (lid_closed())
+        CP15_WaitForInterrupt();
+    // Give the ARM7 time to finish waking (it waits 100 ms after the lid IRQ)
+    uint32_t vb = vblank_count;
+    while (vblank_count - vb < 6)
+        CP15_WaitForInterrupt();
+    if (isDSiMode())
+        setCpuClock(true);
 }
 
 void frame_wait(void)

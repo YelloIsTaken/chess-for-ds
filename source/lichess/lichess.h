@@ -29,6 +29,9 @@ bool li_is_started(void);
 // status or <0 on network failure (err filled).
 int li_api(const char *method, const char *path, const char *form, char **body,
            char *err, size_t errlen);
+// Same with an explicit Content-Type for the body (NULL = form encoded).
+int li_api_ct(const char *method, const char *path, const char *content_type,
+              const char *form, char **body, char *err, size_t errlen);
 // Extracts {"error": "..."} (or a short body) into out.
 void li_error_text(int status, const char *body, char *out, size_t outlen);
 
